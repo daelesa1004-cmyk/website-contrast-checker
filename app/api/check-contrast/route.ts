@@ -98,36 +98,32 @@ export async function POST(req: Request) {
       executablePath = await chromium.executablePath();
     }
 
+    // 💡 [수정 완료] Vercel 리눅스 서버 환경에서 뻗지 않도록 무력화 옵션을 지정했습니다.
     browser = await puppeteer.launch({
       args: process.env.NODE_ENV === 'development' ? [] : chromium.args,
       defaultViewport: process.env.NODE_ENV === 'development' ? null : chromium.defaultViewport,
       executablePath: executablePath,
-      headless: true,
+      headless: process.env.NODE_ENV === 'development' ? true : chromium.headless,
     });
     
     const page = await browser.newPage();
-    // 💡 [개선 1] 가장 쾌적하고 꽉 찬 데스크톱 가로 화면 규격(1440x900)으로 뷰포트를 단 한 번만 선언합니다.
     const viewWidth = 1440;
     await page.setViewport({ width: viewWidth, height: 900 });
     await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
 
     await new Promise(resolve => setTimeout(resolve, 2000));
 
-    // 혹시 모를 가로 터짐 잔여 현상 방지용 최소한의 가이드 주입
     await page.evaluate(() => {
       document.documentElement.style.setProperty('overflow-x', 'hidden', 'important');
       document.body.style.setProperty('overflow-x', 'hidden', 'important');
     });
 
-    // 💡 [개선 2] 창 크기를 중간에 바꾸지 않고, 퍼피티어의 순정 fullPage 기능을 사용하여 원본 비율 그대로 스냅 촬영합니다.
     const screenshot = await page.screenshot({ encoding: 'base64', type: 'png', fullPage: true });
 
-    // 최종 사이트의 세로 실측 길이만 깔끔하게 측정
     const fullHeight = await page.evaluate(() => {
       return Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, 900);
     });
 
-    // 순정 1440px 해상도 기준 100% 일치 좌표 연산
     const analysisResults = await page.evaluate((width, height) => {
       const tags = ['h1', 'h2', 'h3', 'p', 'a', 'button'];
       const data: any[] = [];
@@ -147,7 +143,6 @@ export async function POST(req: Request) {
           const text = el.textContent?.trim() || '';
           const clientRect = el.getBoundingClientRect();
           
-          // 💡 [개선 3] 화면 가로 범위(0 ~ 1440px) 안에 정상적으로 노출되고 있는 요소만 정확하게 타겟팅합니다.
           if (
             text.length > 2 && 
             text.length < 60 && 
@@ -158,7 +153,6 @@ export async function POST(req: Request) {
           ) {
             const style = window.getComputedStyle(el);
 
-            // 순정 상태의 스크롤 절대 top 위치를 정밀 추적합니다.
             const absoluteLeft = clientRect.left + window.scrollX;
             const absoluteTop = clientRect.top + window.scrollY;
 
